@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Login • ChatGPT → OpenWebUI Import Converter</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="bg"></div>
+  <main class="wrap">
+    <header class="header">
+      <div class="badge">Converter Service</div>
+      <h1>Sign in</h1>
+      <p class="subtitle">Access to the converter UI is protected.</p>
+    </header>
+
+    <section class="card" style="max-width:520px">
+      <form action="/login" method="post">
+        <div class="grid" style="grid-template-columns:1fr">
+          <label class="field">
+            <span>Username</span>
+            <input name="username" type="text" autocomplete="username" required />
+          </label>
+
+          <label class="field">
+            <span>Password</span>
+            <input name="password" type="password" autocomplete="current-password" required />
+          </label>
+
+          {% if error %}
+          <div class="alert">{{ error }}</div>
+          {% endif %}
+        </div>
+
+        <div class="actions">
+          <button class="btn" type="submit">Login</button>
+        </div>
+      </form>
+    </section>
+
+    <footer class="footer">
+      <span class="dot"></span>
+      <span>Runs locally. No external calls.</span>
+    </footer>
+  </main>
+</body>
+</html>

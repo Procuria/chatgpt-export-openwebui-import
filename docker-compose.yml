@@ -1,0 +1,27 @@
+services:
+  converter:
+    image: docker.registry.computerliebe.org/chatgpt_export_openwebui_import:v0.1
+    #build: .
+    container_name: openwebui-import-service
+    ports:
+      - "8088:8088"
+    environment:
+      - TZ=Europe/Berlin
+      - DEFAULT_TZ=Europe/Berlin
+      - DEFAULT_TAG=imported-chatgpt-exporter
+      - MAX_UPLOAD_MB=50
+      # UI login
+      - ADMIN_USER=admin
+      - ADMIN_PASSWORD=change-me
+      - SESSION_SECRET=change-me-super-secret
+      # API token auth
+      - API_TOKEN=change-me-token
+      # Optional: mount your OpenWebUI SQLite DB read-only to enable user lookup
+      - OPENWEBUI_DB_PATH=/openwebui/webui.db
+      # Where this service stores its own config (selected user_id)
+      - APP_CONFIG_PATH=/app/app/data/config.json
+    volumes:
+      # Optional: mount OpenWebUI DB (adjust host path)
+      - ./test/webui.db:/openwebui/webui.db:ro
+      - ./test/appdata:/app/app/data
+    restart: unless-stopped

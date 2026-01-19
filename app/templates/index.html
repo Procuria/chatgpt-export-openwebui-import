@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ChatGPT → OpenWebUI Import Converter</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="bg"></div>
+
+  <main class="wrap">
+    <header class="header">
+      <div class="row">
+        <div>
+          <div class="badge">Converter Service</div>
+          <h1>ChatGPT → OpenWebUI Import</h1>
+          <p class="subtitle">
+            Upload ChatGPT Exporter/Toolbox JSON files and download OpenWebUI-importable JSON.
+            Multi-file uploads produce a ZIP bundle.
+          </p>
+        </div>
+        <div class="right">
+          <a class="ghost" href="/logout">Logout</a>
+        </div>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Default OpenWebUI user_id</h2>
+      <p class="subtitle" style="margin-top:0">
+        If set, you can leave <b>user_id</b> empty when converting.
+      </p>
+
+      <div class="two">
+        <div>
+          <div class="muted" style="margin-bottom:8px">Current default</div>
+          <div class="pill">{{ default_user_id if default_user_id else '— not set —' }}</div>
+
+          <details class="help" style="margin-top:12px">
+            <summary>How to get the user_id from OpenWebUI (SQLite)</summary>
+            <div class="help-body">
+              <p>Inside the OpenWebUI container, the DB is typically at <code>/app/backend/data/webui.db</code>.</p>
+              <p>Run this on the host (replace container name):</p>
+              <div class="codeblock"><pre><code>docker cp open-webui:/app/backend/data/webui.db ./webui.db
+sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
+              <p>Use the <code>id</code> value for the desired user.</p>
+            </div>
+          </details>
+        </div>
+
+        <div>
+          <div class="muted" style="margin-bottom:8px">Set default</div>
+
+          {% if users and openwebui_db_path %}
+            <form action="/ui/set-default-user" method="post" class="inline">
+              <label class="field">
+                <span>Detected users from mounted OpenWebUI DB</span>
+                <select name="user_id" required>
+                  <option value="" disabled selected>Select a user</option>
+                  {% for u in users %}
+                    <option value="{{ u.id }}">{{ u.email }}{% if u.name %} — {{ u.name }}{% endif %}</option>
+                  {% endfor %}
+                </select>
+                <small>DB path inside converter: <code>{{ openwebui_db_path }}</code></small>
+              </label>
+              <div class="actions">
+                <button class="btn" type="submit">Save as default</button>
+              </div>
+            </form>
+          {% else %}
+            <form action="/ui/set-default-user" method="post" class="inline">
+              <label class="field">
+                <span>Enter user_id manually</span>
+                <input name="user_id" type="text" placeholder="YOUR_OPENWEBUI_USER_UUID" required />
+                <small>
+                  Tip: mount your OpenWebUI <code>webui.db</code> into this service (read-only) to auto-detect users.
+                </small>
+              </label>
+              <div class="actions">
+                <button class="btn" type="submit">Save as default</button>
+              </div>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Convert</h2>
+      <form id="convertForm" action="/convert" method="post" enctype="multipart/form-data">
+        <div class="grid">
+          <label class="field">
+            <span>user_id (optional if default set)</span>
+            <input name="user_id" type="text" placeholder="Defaults to saved value" />
+            <small>Owner of the imported chat(s) in OpenWebUI.</small>
+          </label>
+
+          <label class="field">
+            <span>Timezone</span>
+            <input name="tz" type="text" value="{{ default_tz }}" />
+            <small>Used to parse exporter timestamps (if present).</small>
+          </label>
+
+          <label class="field">
+            <span>Tag</span>
+            <input name="tag" type="text" value="{{ default_tag }}" />
+            <small>Applied as chat tag in OpenWebUI.</small>
+          </label>
+
+          <label class="field checkbox">
+            <input name="wrapped_list" type="checkbox" checked />
+            <span>Wrapped “chats list” output (recommended)</span>
+          </label>
+        </div>
+
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <input id="fileInput" class="file" type="file" name="files" accept=".json,application/json" multiple required />
+          <div class="dz-inner">
+            <div class="dz-title">Drag & drop JSON file(s) here</div>
+            <div class="dz-sub">…or click to select files. Multiple files → ZIP bundle.</div>
+            <div id="fileList" class="file-list"></div>
+          </div>
+        </div>
+
+        <div class="progress-wrap" aria-hidden="true">
+          <div class="progress">
+            <div id="progressBar" class="progress-bar" style="width:0%"></div>
+          </div>
+          <div id="progressText" class="muted" style="margin-top:8px">Uploading…</div>
+        </div>
+
+        <div class="actions">
+          <button class="btn" type="submit">Convert & Download</button>
+          <a class="ghost" href="/api/health" target="_blank" rel="noreferrer">Health</a>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>API usage (token protected)</h2>
+      <p class="subtitle" style="margin-top:0">
+        Use <code>Authorization: Bearer &lt;API_TOKEN&gt;</code> or <code>X-Api-Token: &lt;API_TOKEN&gt;</code>.
+      </p>
+
+      <div class="codeblock">
+<pre><code># Multi-file upload API (returns ZIP if multiple files)
+curl -X POST "http://localhost:8088/api/convert" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -F "files=@export1.json" \
+  -F "files=@export2.json" \
+  -F "user_id=YOUR_OPENWEBUI_USER_UUID" \
+  -F "tz=Europe/Berlin" \
+  -F "tag=imported-chatgpt-exporter" \
+  -F "wrapped_list=true" \
+  -o openwebui_import_bundle.zip</code></pre>
+      </div>
+
+      <div class="codeblock">
+<pre><code># Optional: list users from mounted OpenWebUI DB
+curl -H "Authorization: Bearer YOUR_API_TOKEN" \
+  "http://localhost:8088/api/openwebui/users"</code></pre>
+      </div>
+
+      <div class="codeblock">
+<pre><code># Optional: store a default user_id on this service
+curl -X POST "http://localhost:8088/api/default-user" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"user_id":"YOUR_OPENWEBUI_USER_UUID"}'</code></pre>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span class="dot"></span>
+      <span>Runs locally. No external calls. Protect it if exposed publicly.</span>
+    </footer>
+  </main>
+
+<script>
+(function(){
+  const form = document.getElementById('convertForm');
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const fileList = document.getElementById('fileList');
+  const progressWrap = document.querySelector('.progress-wrap');
+  const progressBar = document.getElementById('progressBar');
+  const progressText = document.getElementById('progressText');
+
+  function renderFiles(){
+    const files = Array.from(fileInput.files || []);
+    if (!files.length) {
+      fileList.innerHTML = '';
+      return;
+    }
+    fileList.innerHTML = files.map(f => `<div class="file-item"><span>${escapeHtml(f.name)}</span><span class="muted">${humanSize(f.size)}</span></div>`).join('');
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+  }
+
+  function humanSize(bytes){
+    const thresh = 1024;
+    if (Math.abs(bytes) < thresh) return bytes + ' B';
+    const units = ['KB','MB','GB','TB'];
+    let u = -1;
+    do { bytes /= thresh; ++u; } while (Math.abs(bytes) >= thresh && u < units.length - 1);
+    return bytes.toFixed(1) + ' ' + units[u];
+  }
+
+  // Drag & drop
+  ['dragenter','dragover'].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add('drag');
+    });
+  });
+  ['dragleave','drop'].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove('drag');
+    });
+  });
+  dropzone.addEventListener('drop', (e) => {
+    const dt = e.dataTransfer;
+    if (!dt || !dt.files) return;
+    fileInput.files = dt.files;
+    renderFiles();
+  });
+
+  fileInput.addEventListener('change', renderFiles);
+
+  // XHR submit for progress + download
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+
+    if (!fileInput.files || !fileInput.files.length) {
+      alert('Please select at least one JSON file.');
+      return;
+    }
+
+    const fd = new FormData(form);
+
+    progressWrap.setAttribute('aria-hidden','false');
+    progressWrap.style.display = 'block';
+    progressBar.style.width = '0%';
+    progressText.textContent = 'Uploading…';
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action, true);
+    xhr.responseType = 'blob';
+
+    xhr.upload.onprogress = (evt) => {
+      if (!evt.lengthComputable) return;
+      const pct = Math.round((evt.loaded / evt.total) * 100);
+      progressBar.style.width = pct + '%';
+      progressText.textContent = `Uploading… ${pct}%`;
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        progressBar.style.width = '100%';
+        progressText.textContent = 'Preparing download…';
+
+        const dispo = xhr.getResponseHeader('Content-Disposition') || '';
+        let filename = 'openwebui_import.json';
+        const m = /filename="?([^";]+)"?/i.exec(dispo);
+        if (m && m[1]) filename = m[1];
+
+        const blob = xhr.response;
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+
+        progressText.textContent = 'Done.';
+        setTimeout(() => { progressWrap.style.display = 'none'; }, 900);
+      } else {
+        progressText.textContent = 'Error.';
+        progressWrap.style.display = 'none';
+        const reader = new FileReader();
+        reader.onload = function(){
+          alert('Conversion failed: ' + (reader.result || xhr.statusText));
+        };
+        try { reader.readAsText(xhr.response); } catch(_) { alert('Conversion failed.'); }
+      }
+    };
+
+    xhr.onerror = () => {
+      progressWrap.style.display = 'none';
+      alert('Network error.');
+    };
+
+    xhr.send(fd);
+  });
+
+  renderFiles();
+})();
+</script>
+</body>
+</html>
