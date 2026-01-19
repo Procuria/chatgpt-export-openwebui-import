@@ -9,6 +9,7 @@ A small FastAPI webservice with a dark (blue/teal) UI to convert **ChatGPT Expor
 - Drag & drop upload + upload progress
 - Multi-file upload → ZIP bundle output (each file converted individually)
 - Optional: read OpenWebUI `webui.db` (SQLite) to list users and store a default `user_id`
+- Optional: convert **and import** directly into a target OpenWebUI instance (API: `/api/v1/chats/import`)
 
 ## Run
 
@@ -61,6 +62,28 @@ curl -X POST "http://localhost:8088/api/default-user" \
   -H "Content-Type: application/json" \
   -d '{"user_id":"YOUR_OPENWEBUI_USER_UUID"}'
 ```
+
+### Convert + import into OpenWebUI (automation)
+
+You can configure the target OpenWebUI instance either:
+
+- via env vars (`OPENWEBUI_TARGET_URL`, `OPENWEBUI_TARGET_TOKEN`, optional `OPENWEBUI_TARGET_FOLDER_ID`), or
+- via the UI (OpenWebUI auto-import target card).
+
+Then call:
+
+```bash
+curl -X POST "http://localhost:8088/api/convert-import" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -F "files=@export1.json" \
+  -F "user_id=YOUR_OPENWEBUI_USER_UUID" \
+  -F "tz=Europe/Berlin" \
+  -F "tag=imported-chatgpt-exporter" \
+  -F "openwebui_url=https://openwebui.example.com" \
+  -F "openwebui_token=OPENWEBUI_API_TOKEN"
+```
+
+If `openwebui_url` / `openwebui_token` are omitted, the stored config (or env) will be used.
 
 ## Getting `user_id` from OpenWebUI (manual)
 

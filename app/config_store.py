@@ -37,3 +37,25 @@ def set_default_user_id(path: str, user_id: str) -> None:
     cfg = load_config(path)
     cfg["default_user_id"] = user_id
     save_config(path, cfg)
+
+
+def get_openwebui_target(path: str) -> Dict[str, Any]:
+    """Return stored OpenWebUI target settings."""
+    cfg = load_config(path)
+    target = cfg.get("openwebui_target")
+    return target if isinstance(target, dict) else {}
+
+
+def set_openwebui_target(
+    path: str,
+    url: str,
+    token: str,
+    folder_id: str = "",
+) -> None:
+    cfg = load_config(path)
+    cfg["openwebui_target"] = {
+        "url": (url or "").strip(),
+        "token": (token or "").strip(),
+        "folder_id": (folder_id or "").strip(),
+    }
+    save_config(path, cfg)

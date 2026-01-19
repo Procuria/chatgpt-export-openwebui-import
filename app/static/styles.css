@@ -153,6 +153,16 @@ h2{
 
 .btn:hover{filter: brightness(1.06)}
 
+.btn.secondary{
+  background: rgba(5,9,19,.35);
+  color: #d8e6ff;
+  border: 1px solid rgba(19,214,198,.35);
+  box-shadow: none;
+}
+.btn.secondary:hover{
+  border-color: rgba(42,107,255,.45);
+}
+
 .ghost{
   display:inline-block;
   padding: 11px 14px;
@@ -190,6 +200,18 @@ code{color:#d7e6ff; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Co
   background: var(--teal);
   box-shadow: 0 0 0 4px rgba(19,214,198,.12);
 }
+
+.notice{
+  margin-top: 12px;
+  border-radius: 14px;
+  border:1px solid var(--stroke);
+  background: rgba(5,9,19,.45);
+  padding: 12px;
+  color: #d8e6ff;
+  font-size: 13px;
+}
+.notice.ok{ border-color: rgba(19,214,198,.45); }
+.notice.bad{ border-color: rgba(255,104,104,.45); }
 
 /* Dropzone */
 .dropzone{
