@@ -95,6 +95,9 @@ class ConvertOptions:
     tag: str = "imported-chatgpt-exporter"
     wrapped_list: bool = True  # True -> [chat], False -> chat
     keep_empty_messages: bool = False
+    # Optional: set this to a valid model id in your OpenWebUI instance if you
+    # want user/assistant messages to carry model metadata.
+    default_model: str = ""
 
 
 def convert_export_json_to_openwebui(
@@ -127,11 +130,11 @@ def convert_export_json_to_openwebui(
 
     in_messages = src.get("messages") or []
 
-    # Create stable ids for message chain by index
-    ids: List[str] = [_new_uuid() for _ in range(len(in_messages))]
-
-    out_messages: List[Dict[str, Any]] = []
-    for idx, msg in enumerate(in_messages):
+    # IMPORTANT: Build a *kept* message list first.
+    # If we skip empty messages but still reference their ids in childrenIds,
+    # OpenWebUI's UI can get stuck loading (dangling references).
+    kept: List[Dict[str, Any]] = []
+    for msg in in_messages:
         msg = msg or {}
         role = _role_map(msg.get("role", ""))
         content = msg.get("say", "") or ""
@@ -144,23 +147,70 @@ def convert_export_json_to_openwebui(
         if not opts.keep_empty_messages and not content:
             continue
 
-        out: Dict[str, Any] = {
-            "id": ids[idx],
+        kept.append({"role": role, "content": content})
+
+    # Create ids only for kept messages
+    ids: List[str] = [_new_uuid() for _ in range(len(kept))]
+
+    # Use a monotonic timestamp sequence (ms) for UI compatibility
+    base_ts = created_at if created_at else _to_epoch_ms(None)
+    step = 1000
+
+    out_messages: List[Dict[str, Any]] = []
+    history_messages: Dict[str, Any] = {}
+
+    for idx, msg in enumerate(kept):
+        role = msg["role"]
+        content = msg["content"]
+
+        ts = int(base_ts + (idx * step))
+        mid = ids[idx]
+        parent_id = ids[idx - 1] if idx > 0 else None
+        children = [ids[idx + 1]] if idx < len(kept) - 1 else []
+
+        m: Dict[str, Any] = {
+            "id": mid,
             "role": role,
             "content": content,
+            "parentId": parent_id,
+            "childrenIds": children,
+            "timestamp": ts,
         }
 
-        if idx > 0:
-            out["parentId"] = ids[idx - 1]
-        out["childrenIds"] = [ids[idx + 1]] if idx < len(in_messages) - 1 else []
+        # Best-effort model metadata (optional)
+        if opts.default_model:
+            if role == "user":
+                m["models"] = [opts.default_model]
+            else:
+                m["modelName"] = opts.default_model
+                m["modelIdx"] = 0
 
-        out_messages.append(out)
+        out_messages.append(m)
+        history_messages[mid] = m
 
+    current_id = ids[-1] if ids else None
+
+    # Inner chat state that OpenWebUI UI expects (messages + history map)
+    chat_state: Dict[str, Any] = {
+        "id": conv_id,
+        "title": title,
+        "messages": out_messages,
+        "history": {
+            # some parts of the stack use snake_case, the Svelte UI uses camelCase
+            "current_id": current_id,
+            "currentId": current_id,
+            "messages": history_messages,
+        },
+    }
+    if opts.default_model:
+        chat_state["models"] = [opts.default_model]
+
+    # Outer export object (works with UI drag&drop import)
     chat_obj: Dict[str, Any] = {
         "id": conv_id,
         "user_id": opts.user_id,
         "title": title,
-        "chat": {"messages": out_messages},
+        "chat": chat_state,
         "meta": {
             "tags": [opts.tag] if opts.tag else [],
             "source": powered_by or "ChatGPT Export JSON",

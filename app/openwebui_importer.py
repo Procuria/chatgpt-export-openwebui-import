@@ -42,12 +42,15 @@ def import_chats(
     payload = {
         "chats": [
             {
-                "chat": c,
+                # OpenWebUI's import endpoint expects the *inner* chat object
+                # (with title/messages/history). Our download/export format wraps
+                # it in an outer record (id/user_id/title/chat/meta/...).
+                "chat": (c.get("chat") if isinstance(c, dict) and "chat" in c else c),
                 "folder_id": (folder_id or "").strip() or None,
                 "meta": meta or {},
                 "pinned": bool(pinned),
-                "created_at": int(c.get("created_at") or 0),
-                "updated_at": int(c.get("updated_at") or 0),
+                "created_at": int((c.get("created_at") if isinstance(c, dict) else 0) or 0),
+                "updated_at": int((c.get("updated_at") if isinstance(c, dict) else 0) or 0),
             }
             for c in chats
         ]
