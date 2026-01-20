@@ -11,11 +11,18 @@
 
   <main class="wrap">
     <header class="header">
-      <div class="badge">Converter Service</div>
-      <h1>ChatGPT → OpenWebUI Import</h1>
-      <p class="subtitle">
-        Upload ChatGPT Exporter / Toolbox JSON and download an OpenWebUI-importable JSON — or import directly into OpenWebUI.
-      </p>
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+        <div>
+          <div class="badge">Converter Service</div>
+          <h1>ChatGPT → OpenWebUI Import</h1>
+          <p class="subtitle">
+            Upload ChatGPT Exporter / Toolbox JSON and download an OpenWebUI-importable JSON — or import directly into OpenWebUI.
+          </p>
+        </div>
+        <div style="margin-top:6px;">
+          <a class="ghost" href="/logout">Logout</a>
+        </div>
+      </div>
     </header>
 
     <!-- =========================
@@ -98,11 +105,83 @@
         </summary>
 
         <div class="acc-body">
+          <!-- Default OpenWebUI user_id (RESTORED server-side DB user detection) -->
+          <details class="acc" style="margin-bottom:14px;">
+            <summary class="acc-summary">
+              <div class="acc-title">
+                <span class="acc-name">Default OpenWebUI user_id</span>
+                <span class="acc-hint">Auto-detected from mounted <code>webui.db</code> (if available)</span>
+              </div>
+              <span class="acc-chev" aria-hidden="true"></span>
+            </summary>
+
+            <div class="acc-body">
+              <div class="grid">
+                <div>
+                  <div class="section-label">Current default</div>
+                  <div class="pill">{{ default_user_id if default_user_id else '— not set —' }}</div>
+
+                  <details class="mini-details" style="margin-top:12px;">
+                    <summary>How to get the user_id from OpenWebUI (SQLite)</summary>
+                    <div class="mini-details-body">
+                      Inside the OpenWebUI container, the DB is typically at <code>/app/backend/data/webui.db</code>.<br/><br/>
+                      <div class="codeblock">
+<pre><code>docker cp open-webui:/app/backend/data/webui.db ./webui.db
+sqlite3 webui.db "select id, email, name from \"user\";"</code></pre>
+                      </div>
+                      Use the <code>id</code> value for the desired user.
+                    </div>
+                  </details>
+                </div>
+
+                <div>
+                  {% if users and openwebui_db_path %}
+                    <form action="/ui/set-default-user" method="post">
+                      <label class="field">
+                        <span>Detected users from mounted OpenWebUI DB</span>
+                        <select name="user_id" required style="
+                          width:100%;
+                          padding: 12px 12px;
+                          border-radius: 12px;
+                          border:1px solid var(--stroke);
+                          background: rgba(5,9,19,.55);
+                          color: var(--text);
+                          outline: none;">
+                          <option value="" disabled selected>Select a user</option>
+                          {% for u in users %}
+                            <option value="{{ u.id }}">{{ u.email }}{% if u.name %} — {{ u.name }}{% endif %}</option>
+                          {% endfor %}
+                        </select>
+                        <small>DB path inside converter: <code>{{ openwebui_db_path }}</code></small>
+                      </label>
+                      <div class="actions">
+                        <button class="btn" type="submit">Save as default</button>
+                      </div>
+                    </form>
+                  {% else %}
+                    <form action="/ui/set-default-user" method="post">
+                      <label class="field">
+                        <span>Enter user_id manually</span>
+                        <input name="user_id" type="text" placeholder="YOUR_OPENWEBUI_USER_UUID" required />
+                        <small>
+                          Tip: mount your OpenWebUI <code>webui.db</code> into this service (read-only) to auto-detect users.
+                        </small>
+                      </label>
+                      <div class="actions">
+                        <button class="btn" type="submit">Save as default</button>
+                      </div>
+                    </form>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          </details>
+
           <form id="convertForm" action="/convert" method="post" enctype="multipart/form-data">
             <div class="grid">
               <label class="field">
                 <span>user_id (optional if default set)</span>
-                <input name="user_id" type="text" value="" placeholder="Defaults to saved value" />
+                <input name="user_id" type="text" value="{{ default_user_id | default('') }}" placeholder="Defaults to saved value" />
                 <small>Owner of the imported chat(s) in OpenWebUI.</small>
               </label>
 
@@ -201,13 +280,13 @@ curl -X POST "http://localhost:8088/api/convert" \
           </div>
 
           <div class="codeblock">
-<pre><code># Optional: list users from mounted OpenWebUI DB
+<pre><code># Optional: list users from mounted OpenWebUI DB (API)
 curl -H "Authorization: Bearer YOUR_API_TOKEN" \
   "http://localhost:8088/api/openwebui/users"</code></pre>
           </div>
 
           <div class="codeblock">
-<pre><code># Optional: store a default user_id on this service
+<pre><code># Optional: store a default user_id on this service (API)
 curl -X POST "http://localhost:8088/api/default-user" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
@@ -264,12 +343,10 @@ curl -X POST "http://localhost:8088/api/convert-import" \
     }
 
     function attachFiles(files) {
-      // Put dropped files into the hidden file input using DataTransfer
       const dt = new DataTransfer();
       for (const f of files) dt.items.add(f);
       fileInput.files = dt.files;
 
-      // Update dropzone hint
       const n = fileInput.files.length;
       const title = dropzone.querySelector('.dz-title');
       const subtitle = dropzone.querySelector('.dz-subtitle');
@@ -336,9 +413,7 @@ curl -X POST "http://localhost:8088/api/convert-import" \
       setStatus('');
       setProgress(true, 0, 'Uploading…');
 
-      // Build multipart form from the existing form fields
       const fd = new FormData();
-      // copy text fields from form
       for (const el of form.querySelectorAll('input[name], select[name], textarea[name]')) {
         if (el.type === 'file') continue;
         if (el.type === 'checkbox') {
@@ -347,10 +422,8 @@ curl -X POST "http://localhost:8088/api/convert-import" \
           fd.append(el.name, el.value);
         }
       }
-      // append files as "files"
       for (const f of fileInput.files) fd.append('files', f, f.name);
 
-      // Send with XHR to get progress
       await new Promise((resolve) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', endpoint, true);
@@ -372,7 +445,6 @@ curl -X POST "http://localhost:8088/api/convert-import" \
             return;
           }
 
-          // Guess filename
           const cd = xhr.getResponseHeader('Content-Disposition') || '';
           let filename = '';
           const m = cd.match(/filename="([^"]+)"/i);
