@@ -11,75 +11,138 @@
 
   <main class="wrap">
     <header class="header">
-      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+      <div class="row">
         <div>
           <div class="badge">Converter Service</div>
           <h1>ChatGPT → OpenWebUI Import</h1>
           <p class="subtitle">
-            Upload ChatGPT Exporter / Toolbox JSON and download an OpenWebUI-importable JSON — or import directly into OpenWebUI.
+            Upload ChatGPT Exporter/Toolbox JSON files and download OpenWebUI-importable JSON.
+            Multi-file uploads produce a ZIP bundle.
           </p>
         </div>
-        <div style="margin-top:6px;">
+        <div class="right">
           <a class="ghost" href="/logout">Logout</a>
         </div>
       </div>
     </header>
 
-    <!-- =========================
-         OpenWebUI auto-import target (collapsible)
-         ========================= -->
+    <!-- Default OpenWebUI user_id (collapsible) -->
     <section class="card">
       <details class="acc">
         <summary class="acc-summary">
           <div class="acc-title">
-            <span class="acc-name">OpenWebUI auto-import target</span>
-            <span class="acc-hint">Optional — send converted chats directly via <code>/api/v1/chats/import</code></span>
+            <span class="acc-name">Default OpenWebUI user_id</span>
+            <span class="acc-hint">If set, you can leave <b>user_id</b> empty when converting</span>
           </div>
           <span class="acc-chev" aria-hidden="true"></span>
         </summary>
 
         <div class="acc-body">
-          <div class="grid">
+          <div class="two">
             <div>
-              <div class="section-label">Current target</div>
-              <div class="pill">
-                {{ (target_url | default("—")) }}
-              </div>
+              <div class="muted" style="margin-bottom:8px">Current default</div>
+              <div class="pill">{{ default_user_id if default_user_id else '— not set —' }}</div>
 
-              <div class="section-label" style="margin-top:10px;">Folder</div>
-              <div class="pill">
-                {{ (target_folder_id | default("—")) if (target_folder_id | default("")) else "—" }}
-              </div>
-
-              <details class="mini-details">
-                <summary>What token do I need?</summary>
-                <div class="mini-details-body">
-                  Use your OpenWebUI personal access token (Bearer token). You can find it in OpenWebUI under your user/account settings.
-                  This service stores it only in its own volume (local config).
+              <details class="help" style="margin-top:12px">
+                <summary>How to get the user_id from OpenWebUI (SQLite)</summary>
+                <div class="help-body">
+                  <p>Inside the OpenWebUI container, the DB is typically at <code>/app/backend/data/webui.db</code>.</p>
+                  <p>Run this on the host (replace container name):</p>
+                  <div class="codeblock"><pre><code>docker cp open-webui:/app/backend/data/webui.db ./webui.db
+sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
+                  <p>Use the <code>id</code> value for the desired user.</p>
                 </div>
               </details>
             </div>
 
             <div>
-              <form action="/target" method="post">
+              <div class="muted" style="margin-bottom:8px">Set default</div>
+
+              {% if users and openwebui_db_path %}
+                <form action="/ui/set-default-user" method="post" class="inline">
+                  <label class="field">
+                    <span>Detected users from mounted OpenWebUI DB</span>
+                    <select name="user_id" required>
+                      <option value="" disabled selected>Select a user</option>
+                      {% for u in users %}
+                        <option value="{{ u.id }}">{{ u.email }}{% if u.name %} — {{ u.name }}{% endif %}</option>
+                      {% endfor %}
+                    </select>
+                    <small>DB path inside converter: <code>{{ openwebui_db_path }}</code></small>
+                  </label>
+                  <div class="actions">
+                    <button class="btn" type="submit">Save as default</button>
+                  </div>
+                </form>
+              {% else %}
+                <form action="/ui/set-default-user" method="post" class="inline">
+                  <label class="field">
+                    <span>Enter user_id manually</span>
+                    <input name="user_id" type="text" placeholder="YOUR_OPENWEBUI_USER_UUID" required />
+                    <small>
+                      Tip: mount your OpenWebUI <code>webui.db</code> into this service (read-only) to auto-detect users.
+                    </small>
+                  </label>
+                  <div class="actions">
+                    <button class="btn" type="submit">Save as default</button>
+                  </div>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- OpenWebUI auto-import target (collapsible) -->
+    <section class="card">
+      <details class="acc">
+        <summary class="acc-summary">
+          <div class="acc-title">
+            <span class="acc-name">OpenWebUI auto-import target</span>
+            <span class="acc-hint">Save target to import directly via <code>/api/v1/chats/import</code></span>
+          </div>
+          <span class="acc-chev" aria-hidden="true"></span>
+        </summary>
+
+        <div class="acc-body">
+          <div class="two">
+            <div>
+              <div class="muted" style="margin-bottom:8px">Current target</div>
+              <div class="pill">
+                {{ target.url if target.url else '— not set —' }}
+              </div>
+              <div class="muted" style="margin-top:8px">
+                Folder: <code>{{ target.folder_id if target.folder_id else '—' }}</code>
+              </div>
+
+              <details class="help" style="margin-top:12px">
+                <summary>What token do I need?</summary>
+                <div class="help-body">
+                  <p>Use a personal API key/token from the target OpenWebUI instance (Settings → Account → API key / Token). The token determines the user who owns the imported chats.</p>
+                </div>
+              </details>
+            </div>
+
+            <div>
+              <div class="muted" style="margin-bottom:8px">Set / update target</div>
+              <!-- IMPORTANT: keep endpoint as in main.py -->
+              <form action="/ui/set-openwebui-target" method="post" class="inline">
                 <label class="field">
                   <span>OpenWebUI base URL</span>
-                  <input name="openwebui_url" type="text" value="{{ target_url | default('') }}" placeholder="https://openwebui.example.com" />
+                  <input name="url" type="text" placeholder="https://openwebui.example.com" value="{{ target.url }}" required />
                   <small>Do not include the <code>/api</code> path.</small>
                 </label>
-
                 <label class="field">
                   <span>OpenWebUI token</span>
-                  <input name="openwebui_token" type="password" value="" placeholder="paste token" />
-                  <small>Stored locally in this service’s config volume.</small>
+                  <input name="token" type="password" placeholder="paste token" required />
+                  <small>Stored locally in this service's config volume.</small>
                 </label>
-
                 <label class="field">
                   <span>Default folder_id (optional)</span>
-                  <input name="folder_id" type="text" value="{{ target_folder_id | default('') }}" placeholder="folder UUID" />
-                  <small>Used if you don’t set <code>folder_id</code> on import.</small>
+                  <input name="folder_id" type="text" placeholder="folder UUID" value="{{ target.folder_id }}" />
+                  <small>Used if you don't set a folder_id on import.</small>
                 </label>
-
                 <div class="actions">
                   <button class="btn" type="submit">Save target</button>
                 </div>
@@ -90,110 +153,38 @@
       </details>
     </section>
 
-
-    <!-- =========================
-         Convert (collapsible + DropZone always visible)
-         ========================= -->
+    <!-- Convert (collapsible advanced fields, dropzone always visible) -->
     <section class="card">
-      <details class="acc" open>
-        <summary class="acc-summary">
-          <div class="acc-title">
-            <span class="acc-name">Convert</span>
-            <span class="acc-hint">Advanced fields (user_id, tag, folder_id…)</span>
-          </div>
-          <span class="acc-chev" aria-hidden="true"></span>
-        </summary>
+      <h2 style="margin-bottom:12px;">Convert</h2>
 
-        <div class="acc-body">
-          <!-- Default OpenWebUI user_id (RESTORED server-side DB user detection) -->
-          <details class="acc" style="margin-bottom:14px;">
-            <summary class="acc-summary">
-              <div class="acc-title">
-                <span class="acc-name">Default OpenWebUI user_id</span>
-                <span class="acc-hint">Auto-detected from mounted <code>webui.db</code> (if available)</span>
-              </div>
-              <span class="acc-chev" aria-hidden="true"></span>
-            </summary>
-
-            <div class="acc-body">
-              <div class="grid">
-                <div>
-                  <div class="section-label">Current default</div>
-                  <div class="pill">{{ default_user_id if default_user_id else '— not set —' }}</div>
-
-                  <details class="mini-details" style="margin-top:12px;">
-                    <summary>How to get the user_id from OpenWebUI (SQLite)</summary>
-                    <div class="mini-details-body">
-                      Inside the OpenWebUI container, the DB is typically at <code>/app/backend/data/webui.db</code>.<br/><br/>
-                      <div class="codeblock">
-<pre><code>docker cp open-webui:/app/backend/data/webui.db ./webui.db
-sqlite3 webui.db "select id, email, name from \"user\";"</code></pre>
-                      </div>
-                      Use the <code>id</code> value for the desired user.
-                    </div>
-                  </details>
-                </div>
-
-                <div>
-                  {% if users and openwebui_db_path %}
-                    <form action="/ui/set-default-user" method="post">
-                      <label class="field">
-                        <span>Detected users from mounted OpenWebUI DB</span>
-                        <select name="user_id" required style="
-                          width:100%;
-                          padding: 12px 12px;
-                          border-radius: 12px;
-                          border:1px solid var(--stroke);
-                          background: rgba(5,9,19,.55);
-                          color: var(--text);
-                          outline: none;">
-                          <option value="" disabled selected>Select a user</option>
-                          {% for u in users %}
-                            <option value="{{ u.id }}">{{ u.email }}{% if u.name %} — {{ u.name }}{% endif %}</option>
-                          {% endfor %}
-                        </select>
-                        <small>DB path inside converter: <code>{{ openwebui_db_path }}</code></small>
-                      </label>
-                      <div class="actions">
-                        <button class="btn" type="submit">Save as default</button>
-                      </div>
-                    </form>
-                  {% else %}
-                    <form action="/ui/set-default-user" method="post">
-                      <label class="field">
-                        <span>Enter user_id manually</span>
-                        <input name="user_id" type="text" placeholder="YOUR_OPENWEBUI_USER_UUID" required />
-                        <small>
-                          Tip: mount your OpenWebUI <code>webui.db</code> into this service (read-only) to auto-detect users.
-                        </small>
-                      </label>
-                      <div class="actions">
-                        <button class="btn" type="submit">Save as default</button>
-                      </div>
-                    </form>
-                  {% endif %}
-                </div>
-              </div>
+      <form id="convertForm" action="/convert" method="post" enctype="multipart/form-data">
+        <!-- Advanced fields (collapsible) keeps exact input names/ids -->
+        <details class="acc" open>
+          <summary class="acc-summary">
+            <div class="acc-title">
+              <span class="acc-name">Options</span>
+              <span class="acc-hint">user_id, timezone, tag, folder_id</span>
             </div>
-          </details>
+            <span class="acc-chev" aria-hidden="true"></span>
+          </summary>
 
-          <form id="convertForm" action="/convert" method="post" enctype="multipart/form-data">
+          <div class="acc-body">
             <div class="grid">
               <label class="field">
                 <span>user_id (optional if default set)</span>
-                <input name="user_id" type="text" value="{{ default_user_id | default('') }}" placeholder="Defaults to saved value" />
+                <input name="user_id" type="text" placeholder="Defaults to saved value" />
                 <small>Owner of the imported chat(s) in OpenWebUI.</small>
               </label>
 
               <label class="field">
                 <span>Timezone</span>
-                <input name="tz" type="text" value="{{ default_tz | default('Europe/Berlin') }}" />
+                <input name="tz" type="text" value="{{ default_tz }}" />
                 <small>Used to parse exporter timestamps (if present).</small>
               </label>
 
               <label class="field">
                 <span>Tag</span>
-                <input name="tag" type="text" value="{{ default_tag | default('imported-chatgpt-exporter') }}" />
+                <input name="tag" type="text" value="{{ default_tag }}" />
                 <small>Applied as chat tag in OpenWebUI.</small>
               </label>
 
@@ -204,68 +195,59 @@ sqlite3 webui.db "select id, email, name from \"user\";"</code></pre>
 
               <label class="field">
                 <span>folder_id (optional, for auto-import)</span>
-                <input name="folder_id" type="text" value="" placeholder="Defaults to saved target folder_id" />
+                <input name="folder_id" type="text" placeholder="Defaults to saved target folder_id" />
                 <small>Only used when you click “Convert & Import to OpenWebUI”.</small>
               </label>
             </div>
+          </div>
+        </details>
 
-            <!-- hidden input that will receive files from dropzone -->
-            <input id="fileInput" class="sr-only" type="file" name="files" accept=".json,application/json" multiple />
-          </form>
-        </div>
-      </details>
-
-      <!-- DropZone ALWAYS visible -->
-      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload JSON files">
-        <div class="dz-left">
-          <div class="dz-icon" aria-hidden="true"></div>
-          <div class="dz-text">
-            <div class="dz-title">Drag & Drop JSON file(s) here</div>
-            <div class="dz-subtitle">…or click to select files</div>
+        <!-- Dropzone stays ALWAYS visible (still inside the SAME form) -->
+        <div id="dropzone" class="dropzone dropzone-strong" tabindex="0">
+          <input id="fileInput" class="file" type="file" name="files" accept=".json,application/json" multiple required />
+          <div class="dz-inner">
+            <div class="dz-title">Drag & drop JSON file(s) here</div>
+            <div class="dz-sub">…or click to select files. Multiple files → ZIP bundle.</div>
+            <div id="fileList" class="file-list"></div>
           </div>
         </div>
-        <div class="dz-meta">
-          <span class="dz-pill">.json</span>
-          <span class="dz-pill">multi-file</span>
-          <span class="dz-pill">zip output</span>
-        </div>
-      </div>
 
-      <div class="progress-wrap" id="progressWrap" hidden>
-        <div class="progress-label">
-          <span id="progressText">Uploading…</span>
-          <span id="progressPct">0%</span>
+        <div class="progress-wrap" aria-hidden="true">
+          <div class="progress">
+            <div id="progressBar" class="progress-bar" style="width:0%"></div>
+          </div>
+          <div id="progressText" class="muted" style="margin-top:8px">Uploading…</div>
         </div>
-        <div class="progress-bar">
-          <div class="progress-fill" id="progressFill" style="width:0%"></div>
+
+        <div class="actions">
+          <button class="btn" type="submit">Convert & Download</button>
+
+          <!-- keep id=importBtn (JS relies on it), only class/text updated -->
+          <button id="importBtn" class="btn btn-import" type="button">Convert & Import to OpenWebUI</button>
+
+          <a class="ghost" href="/api/health" target="_blank" rel="noreferrer">Health</a>
         </div>
-      </div>
 
-      <div class="actions actions-wide">
-        <button class="btn" id="btnConvertDownload" type="button">Convert & Download</button>
-        <button class="btn btn-import" id="btnConvertImport" type="button">Convert & Import to OpenWebUI</button>
-        <a class="ghost" href="/docs" target="_blank" rel="noreferrer">API Docs</a>
-        <a class="ghost" href="/api/health" target="_blank" rel="noreferrer">Health</a>
-      </div>
-
-      <div class="status" id="status" hidden></div>
+        <div id="importResult" class="notice" style="display:none"></div>
+      </form>
     </section>
 
-
-    <!-- =========================
-         API usage (collapsible)
-         ========================= -->
+    <!-- API usage (collapsible) -->
     <section class="card">
       <details class="acc">
         <summary class="acc-summary">
           <div class="acc-title">
             <span class="acc-name">API usage (token protected)</span>
-            <span class="acc-hint">Use <code>Authorization: Bearer &lt;API_TOKEN&gt;</code> or <code>X-Api-Token</code></span>
+            <span class="acc-hint">Authorization: Bearer &lt;API_TOKEN&gt; / X-Api-Token</span>
           </div>
           <span class="acc-chev" aria-hidden="true"></span>
         </summary>
 
         <div class="acc-body">
+          <p class="subtitle" style="margin-top:0">
+            Use <code>Authorization: Bearer &lt;API_TOKEN&gt;</code> or <code>X-Api-Token: &lt;API_TOKEN&gt;</code>.
+          </p>
+
           <div class="codeblock">
 <pre><code># Multi-file upload API (returns ZIP if multiple files)
 curl -X POST "http://localhost:8088/api/convert" \
@@ -280,13 +262,13 @@ curl -X POST "http://localhost:8088/api/convert" \
           </div>
 
           <div class="codeblock">
-<pre><code># Optional: list users from mounted OpenWebUI DB (API)
+<pre><code># Optional: list users from mounted OpenWebUI DB
 curl -H "Authorization: Bearer YOUR_API_TOKEN" \
   "http://localhost:8088/api/openwebui/users"</code></pre>
           </div>
 
           <div class="codeblock">
-<pre><code># Optional: store a default user_id on this service (API)
+<pre><code># Optional: store a default user_id on this service
 curl -X POST "http://localhost:8088/api/default-user" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
@@ -310,169 +292,206 @@ curl -X POST "http://localhost:8088/api/convert-import" \
 
     <footer class="footer">
       <span class="dot"></span>
-      <span>Runs locally. No external calls (except optional OpenWebUI import).</span>
+      <span>Runs locally. No external calls unless you use “Convert & Import”. Protect it if exposed publicly.</span>
     </footer>
   </main>
 
-  <script>
-    // ---- Dropzone wiring (keeps your backend endpoints unchanged) ----
-    const dropzone = document.getElementById('dropzone');
-    const fileInput = document.getElementById('fileInput');
-    const form = document.getElementById('convertForm');
+<script>
+(function(){
+  const form = document.getElementById('convertForm');
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const fileList = document.getElementById('fileList');
+  const progressWrap = document.querySelector('.progress-wrap');
+  const progressBar = document.getElementById('progressBar');
+  const progressText = document.getElementById('progressText');
+  const importBtn = document.getElementById('importBtn');
+  const importResult = document.getElementById('importResult');
 
-    const progressWrap = document.getElementById('progressWrap');
-    const progressFill = document.getElementById('progressFill');
-    const progressPct = document.getElementById('progressPct');
-    const progressText = document.getElementById('progressText');
-    const status = document.getElementById('status');
+  function renderFiles(){
+    const files = Array.from(fileInput.files || []);
+    if (!files.length) {
+      fileList.innerHTML = '';
+      return;
+    }
+    fileList.innerHTML = files.map(f => `<div class="file-item"><span>${escapeHtml(f.name)}</span><span class="muted">${humanSize(f.size)}</span></div>`).join('');
+  }
 
-    const btnConvertDownload = document.getElementById('btnConvertDownload');
-    const btnConvertImport = document.getElementById('btnConvertImport');
+  function escapeHtml(s){
+    return String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+  }
 
-    function setStatus(text, ok=true) {
-      status.hidden = !text;
-      status.textContent = text || '';
-      status.className = 'status ' + (ok ? 'ok' : 'err');
+  function humanSize(bytes){
+    const thresh = 1024;
+    if (Math.abs(bytes) < thresh) return bytes + ' B';
+    const units = ['KB','MB','GB','TB'];
+    let u = -1;
+    do { bytes /= thresh; ++u; } while (Math.abs(bytes) >= thresh && u < units.length - 1);
+    return bytes.toFixed(1) + ' ' + units[u];
+  }
+
+  // Drag & drop
+  ['dragenter','dragover'].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add('drag');
+    });
+  });
+  ['dragleave','drop'].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove('drag');
+    });
+  });
+  dropzone.addEventListener('drop', (e) => {
+    const dt = e.dataTransfer;
+    if (!dt || !dt.files) return;
+    fileInput.files = dt.files;
+    renderFiles();
+  });
+
+  fileInput.addEventListener('change', renderFiles);
+
+  // XHR submit for progress + download
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+
+    if (!fileInput.files || !fileInput.files.length) {
+      alert('Please select at least one JSON file.');
+      return;
     }
 
-    function setProgress(on, pct=0, label='Uploading…') {
-      progressWrap.hidden = !on;
-      progressFill.style.width = pct + '%';
-      progressPct.textContent = Math.round(pct) + '%';
-      progressText.textContent = label;
-    }
+    const fd = new FormData(form);
 
-    function attachFiles(files) {
-      const dt = new DataTransfer();
-      for (const f of files) dt.items.add(f);
-      fileInput.files = dt.files;
+    progressWrap.setAttribute('aria-hidden','false');
+    progressWrap.style.display = 'block';
+    progressBar.style.width = '0%';
+    progressText.textContent = 'Uploading…';
 
-      const n = fileInput.files.length;
-      const title = dropzone.querySelector('.dz-title');
-      const subtitle = dropzone.querySelector('.dz-subtitle');
-      if (n > 0) {
-        title.textContent = n === 1 ? '1 file ready' : (n + ' files ready');
-        subtitle.textContent = 'Click “Convert & Download” or “Convert & Import to OpenWebUI”.';
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action, true);
+    xhr.responseType = 'blob';
+
+    xhr.upload.onprogress = (evt) => {
+      if (!evt.lengthComputable) return;
+      const pct = Math.round((evt.loaded / evt.total) * 100);
+      progressBar.style.width = pct + '%';
+      progressText.textContent = `Uploading… ${pct}%`;
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        progressBar.style.width = '100%';
+        progressText.textContent = 'Preparing download…';
+
+        const dispo = xhr.getResponseHeader('Content-Disposition') || '';
+        let filename = 'openwebui_import.json';
+        const m = /filename="?([^";]+)"?/i.exec(dispo);
+        if (m && m[1]) filename = m[1];
+
+        const blob = xhr.response;
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+
+        progressText.textContent = 'Done.';
+        setTimeout(() => { progressWrap.style.display = 'none'; }, 900);
       } else {
-        title.textContent = 'Drag & Drop JSON file(s) here';
-        subtitle.textContent = '…or click to select files';
+        progressText.textContent = 'Error.';
+        progressWrap.style.display = 'none';
+        const reader = new FileReader();
+        reader.onload = function(){
+          alert('Conversion failed: ' + (reader.result || xhr.statusText));
+        };
+        try { reader.readAsText(xhr.response); } catch(_) { alert('Conversion failed.'); }
       }
+    };
+
+    xhr.onerror = () => {
+      progressWrap.style.display = 'none';
+      alert('Network error.');
+    };
+
+    xhr.send(fd);
+  });
+
+  // Convert + Import (JSON response)
+  importBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+
+    if (!fileInput.files || !fileInput.files.length) {
+      alert('Please select at least one JSON file.');
+      return;
     }
 
-    dropzone.addEventListener('click', () => fileInput.click());
-    dropzone.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') fileInput.click();
-    });
+    importResult.style.display = 'none';
+    importResult.className = 'notice';
+    importResult.textContent = '';
 
-    fileInput.addEventListener('change', () => {
-      attachFiles(fileInput.files);
-      setStatus('');
-    });
+    const fd = new FormData(form);
 
-    ['dragenter','dragover'].forEach(evt => {
-      dropzone.addEventListener(evt, (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dropzone.classList.add('drag');
-      });
-    });
-    ['dragleave','drop'].forEach(evt => {
-      dropzone.addEventListener(evt, (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dropzone.classList.remove('drag');
-      });
-    });
-    dropzone.addEventListener('drop', (e) => {
-      const files = Array.from(e.dataTransfer.files || []).filter(f => f.name.toLowerCase().endsWith('.json'));
-      if (!files.length) {
-        setStatus('Please drop one or more .json files.', false);
-        return;
+    progressWrap.setAttribute('aria-hidden','false');
+    progressWrap.style.display = 'block';
+    progressBar.style.width = '0%';
+    progressText.textContent = 'Uploading…';
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/convert-import', true);
+    xhr.responseType = 'json';
+
+    xhr.upload.onprogress = (evt) => {
+      if (!evt.lengthComputable) return;
+      const pct = Math.round((evt.loaded / evt.total) * 100);
+      progressBar.style.width = pct + '%';
+      progressText.textContent = `Uploading… ${pct}%`;
+    };
+
+    xhr.onload = () => {
+      progressBar.style.width = '100%';
+      progressWrap.style.display = 'none';
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const data = xhr.response || {};
+        const imported = data.imported || 0;
+        const targetUrl = (data.target && data.target.url) ? data.target.url : '';
+        const folderId = (data.target && data.target.folder_id) ? data.target.folder_id : '';
+        const titles = Array.isArray(data.titles) ? data.titles.slice(0, 8) : [];
+
+        importResult.classList.add('ok');
+        importResult.style.display = 'block';
+        importResult.innerHTML = `<b>Imported:</b> ${escapeHtml(imported)} chat(s) into <code>${escapeHtml(targetUrl)}</code>`
+          + (folderId ? ` (folder: <code>${escapeHtml(folderId)}</code>)` : '')
+          + (titles.length ? `<div style="margin-top:8px" class="muted">Titles: ${titles.map(t => `<code>${escapeHtml(t)}</code>`).join(' ')}</div>` : '');
+      } else {
+        let msg = xhr.statusText || 'Import failed.';
+        try {
+          if (xhr.response && xhr.response.detail) msg = xhr.response.detail;
+        } catch(_){ }
+        importResult.classList.add('bad');
+        importResult.style.display = 'block';
+        importResult.textContent = 'Import failed: ' + msg;
       }
-      attachFiles(files);
-      setStatus('');
-    });
+    };
 
-    function downloadBlob(blob, filename) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    }
+    xhr.onerror = () => {
+      progressWrap.style.display = 'none';
+      importResult.classList.add('bad');
+      importResult.style.display = 'block';
+      importResult.textContent = 'Network error.';
+    };
 
-    async function submitTo(endpoint) {
-      if (!fileInput.files || fileInput.files.length === 0) {
-        setStatus('Please select at least one JSON file first.', false);
-        return;
-      }
+    xhr.send(fd);
+  });
 
-      setStatus('');
-      setProgress(true, 0, 'Uploading…');
-
-      const fd = new FormData();
-      for (const el of form.querySelectorAll('input[name], select[name], textarea[name]')) {
-        if (el.type === 'file') continue;
-        if (el.type === 'checkbox') {
-          if (el.checked) fd.append(el.name, 'on');
-        } else if (el.value !== null && el.value !== undefined) {
-          fd.append(el.name, el.value);
-        }
-      }
-      for (const f of fileInput.files) fd.append('files', f, f.name);
-
-      await new Promise((resolve) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', endpoint, true);
-        xhr.responseType = 'blob';
-
-        xhr.upload.onprogress = (ev) => {
-          if (ev.lengthComputable) {
-            const pct = (ev.loaded / ev.total) * 100;
-            setProgress(true, pct, 'Uploading…');
-          }
-        };
-
-        xhr.onload = () => {
-          setProgress(false);
-          const ok = xhr.status >= 200 && xhr.status < 300;
-          if (!ok) {
-            xhr.response.text().then(t => setStatus(t || ('Request failed: ' + xhr.status), false));
-            resolve(null);
-            return;
-          }
-
-          const cd = xhr.getResponseHeader('Content-Disposition') || '';
-          let filename = '';
-          const m = cd.match(/filename="([^"]+)"/i);
-          if (m) filename = m[1];
-          if (!filename) {
-            filename = endpoint.includes('convert-import') ? 'openwebui_import_result.zip' : 'openwebui_import_bundle.zip';
-          }
-
-          downloadBlob(xhr.response, filename);
-          setStatus(endpoint.includes('convert-import')
-            ? 'Imported successfully into OpenWebUI (and downloaded result).'
-            : 'Converted successfully. Download started.'
-          , true);
-          resolve(null);
-        };
-
-        xhr.onerror = () => {
-          setProgress(false);
-          setStatus('Network error.', false);
-          resolve(null);
-        };
-
-        xhr.send(fd);
-      });
-    }
-
-    btnConvertDownload.addEventListener('click', () => submitTo('/api/convert'));
-    btnConvertImport.addEventListener('click', () => submitTo('/api/convert-import'));
-  </script>
+  renderFiles();
+})();
+</script>
 </body>
 </html>
