@@ -78,3 +78,58 @@ def import_chats(
         )
 
     return {"status": r.status_code, "body": body}
+
+
+def list_folders(
+    *,
+    base_url: str,
+    token: str,
+    timeout_s: float = 15.0,
+) -> List[Dict[str, Any]]:
+    """List folders from an OpenWebUI instance.
+
+    Uses: GET /api/v1/folders/
+    Auth: Authorization: Bearer <token>
+    Returns: list of folder objects (as provided by OpenWebUI).
+    """
+    if not base_url.strip():
+        raise ValueError("base_url is required")
+    if not token.strip():
+        raise ValueError("token is required")
+
+    endpoint = _join(base_url, "/api/v1/folders/")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+    }
+
+    with httpx.Client(timeout=timeout_s, follow_redirects=True) as client:
+        r = client.get(endpoint, headers=headers)
+
+    ct = (r.headers.get("content-type") or "").lower()
+    data: Any
+    if "application/json" in ct:
+        try:
+            data = r.json()
+        except Exception:
+            data = None
+    else:
+        data = None
+
+    if r.status_code < 200 or r.status_code >= 300:
+        raise httpx.HTTPStatusError(
+            f"OpenWebUI folders request failed with status {r.status_code}",
+            request=r.request,
+            response=r,
+        )
+
+    # OpenWebUI versions may return either a list or an object wrapper.
+    if isinstance(data, list):
+        return [x for x in data if isinstance(x, dict)]
+    if isinstance(data, dict):
+        # common wrappers we defensively support
+        for key in ("folders", "items", "data"):
+            val = data.get(key)
+            if isinstance(val, list):
+                return [x for x in val if isinstance(x, dict)]
+    return []

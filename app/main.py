@@ -22,7 +22,7 @@ from .config_store import (
 )
 from .converter import ConvertOptions, convert_export_json_to_openwebui
 from .openwebui_db import list_openwebui_users
-from .openwebui_importer import import_chats
+from .openwebui_importer import import_chats, list_folders
 
 DEFAULT_TZ = os.getenv("DEFAULT_TZ", "Europe/Berlin")
 DEFAULT_TAG = os.getenv("DEFAULT_TAG", "imported-chatgpt-exporter")
@@ -82,16 +82,16 @@ def _sanitize_filename(s: str, fallback: str) -> str:
     return s[:80] if s else fallback
 
 
-def _zip_download(files: List[Tuple[str, bytes]], zip_name: str = "openwebui_import_bundle.zip"):
-    mem = io.BytesIO()
-    with zipfile.ZipFile(mem, mode="w", compression=zipfile.ZIP_DEFLATED) as z:
-        for fname, content in files:
-            z.writestr(fname, content)
-    mem.seek(0)
+def _zip_download(files: List[Tuple[str, bytes]]):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for fname, payload in files:
+            zf.writestr(fname, payload)
+    buf.seek(0)
     return StreamingResponse(
-        mem,
+        buf,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{zip_name}"'},
+        headers={"Content-Disposition": 'attachment; filename="openwebui_import_bundle.zip"'},
     )
 
 
@@ -206,6 +206,20 @@ async def ui_set_openwebui_target(
         raise HTTPException(status_code=400, detail="OpenWebUI token is required")
     set_openwebui_target(APP_CONFIG_PATH, url=url, token=token, folder_id=folder_id)
     return RedirectResponse(url="/", status_code=303)
+
+
+# NEW: UI helper endpoint for folder picker (server-side proxy; avoids CORS/token-in-browser)
+@app.get("/ui/openwebui/folders")
+async def ui_openwebui_folders(request: Request):
+    require_ui_login(request)
+    target = _get_target_settings()
+    if not target.get("url") or not target.get("token"):
+        raise HTTPException(status_code=400, detail="OpenWebUI target is not configured (url + token required).")
+    try:
+        folders = list_folders(base_url=target["url"], token=target["token"])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to load folders from OpenWebUI: {e}")
+    return JSONResponse({"ok": True, "folders": folders})
 
 
 @app.post("/convert")
