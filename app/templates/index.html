@@ -26,150 +26,184 @@
       </div>
     </header>
 
+    <!-- Default OpenWebUI user_id (collapsible) -->
     <section class="card">
-      <h2>Default OpenWebUI user_id</h2>
-      <p class="subtitle" style="margin-top:0">
-        If set, you can leave <b>user_id</b> empty when converting.
-      </p>
+      <details class="acc">
+        <summary class="acc-summary">
+          <div class="acc-title">
+            <span class="acc-name">Default OpenWebUI user_id</span>
+            <span class="acc-hint">If set, you can leave <b>user_id</b> empty when converting</span>
+          </div>
+          <span class="acc-chev" aria-hidden="true"></span>
+        </summary>
 
-      <div class="two">
-        <div>
-          <div class="muted" style="margin-bottom:8px">Current default</div>
-          <div class="pill">{{ default_user_id if default_user_id else '— not set —' }}</div>
+        <div class="acc-body">
+          <div class="two">
+            <div>
+              <div class="muted" style="margin-bottom:8px">Current default</div>
+              <div class="pill">{{ default_user_id if default_user_id else '— not set —' }}</div>
 
-          <details class="help" style="margin-top:12px">
-            <summary>How to get the user_id from OpenWebUI (SQLite)</summary>
-            <div class="help-body">
-              <p>Inside the OpenWebUI container, the DB is typically at <code>/app/backend/data/webui.db</code>.</p>
-              <p>Run this on the host (replace container name):</p>
-              <div class="codeblock"><pre><code>docker cp open-webui:/app/backend/data/webui.db ./webui.db
+              <details class="help" style="margin-top:12px">
+                <summary>How to get the user_id from OpenWebUI (SQLite)</summary>
+                <div class="help-body">
+                  <p>Inside the OpenWebUI container, the DB is typically at <code>/app/backend/data/webui.db</code>.</p>
+                  <p>Run this on the host (replace container name):</p>
+                  <div class="codeblock"><pre><code>docker cp open-webui:/app/backend/data/webui.db ./webui.db
 sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
-              <p>Use the <code>id</code> value for the desired user.</p>
+                  <p>Use the <code>id</code> value for the desired user.</p>
+                </div>
+              </details>
             </div>
-          </details>
-        </div>
 
-        <div>
-          <div class="muted" style="margin-bottom:8px">Set default</div>
+            <div>
+              <div class="muted" style="margin-bottom:8px">Set default</div>
 
-          {% if users and openwebui_db_path %}
-            <form action="/ui/set-default-user" method="post" class="inline">
-              <label class="field">
-                <span>Detected users from mounted OpenWebUI DB</span>
-                <select name="user_id" required>
-                  <option value="" disabled selected>Select a user</option>
-                  {% for u in users %}
-                    <option value="{{ u.id }}">{{ u.email }}{% if u.name %} — {{ u.name }}{% endif %}</option>
-                  {% endfor %}
-                </select>
-                <small>DB path inside converter: <code>{{ openwebui_db_path }}</code></small>
-              </label>
-              <div class="actions">
-                <button class="btn" type="submit">Save as default</button>
-              </div>
-            </form>
-          {% else %}
-            <form action="/ui/set-default-user" method="post" class="inline">
-              <label class="field">
-                <span>Enter user_id manually</span>
-                <input name="user_id" type="text" placeholder="YOUR_OPENWEBUI_USER_UUID" required />
-                <small>
-                  Tip: mount your OpenWebUI <code>webui.db</code> into this service (read-only) to auto-detect users.
-                </small>
-              </label>
-              <div class="actions">
-                <button class="btn" type="submit">Save as default</button>
-              </div>
-            </form>
-          {% endif %}
+              {% if users and openwebui_db_path %}
+                <form action="/ui/set-default-user" method="post" class="inline">
+                  <label class="field">
+                    <span>Detected users from mounted OpenWebUI DB</span>
+                    <select name="user_id" required>
+                      <option value="" disabled selected>Select a user</option>
+                      {% for u in users %}
+                        <option value="{{ u.id }}">{{ u.email }}{% if u.name %} — {{ u.name }}{% endif %}</option>
+                      {% endfor %}
+                    </select>
+                    <small>DB path inside converter: <code>{{ openwebui_db_path }}</code></small>
+                  </label>
+                  <div class="actions">
+                    <button class="btn" type="submit">Save as default</button>
+                  </div>
+                </form>
+              {% else %}
+                <form action="/ui/set-default-user" method="post" class="inline">
+                  <label class="field">
+                    <span>Enter user_id manually</span>
+                    <input name="user_id" type="text" placeholder="YOUR_OPENWEBUI_USER_UUID" required />
+                    <small>
+                      Tip: mount your OpenWebUI <code>webui.db</code> into this service (read-only) to auto-detect users.
+                    </small>
+                  </label>
+                  <div class="actions">
+                    <button class="btn" type="submit">Save as default</button>
+                  </div>
+                </form>
+              {% endif %}
+            </div>
+          </div>
         </div>
-      </div>
+      </details>
     </section>
 
+    <!-- OpenWebUI auto-import target (collapsible) -->
     <section class="card">
-      <h2>OpenWebUI auto-import target</h2>
-      <p class="subtitle" style="margin-top:0">
-        Optional: save a target OpenWebUI instance so you can send converted chats directly via <code>/api/v1/chats/import</code>.
-      </p>
-
-      <div class="two">
-        <div>
-          <div class="muted" style="margin-bottom:8px">Current target</div>
-          <div class="pill">
-            {{ target.url if target.url else '— not set —' }}
+      <details class="acc">
+        <summary class="acc-summary">
+          <div class="acc-title">
+            <span class="acc-name">OpenWebUI auto-import target</span>
+            <span class="acc-hint">Save target to import directly via <code>/api/v1/chats/import</code></span>
           </div>
-          <div class="muted" style="margin-top:8px">
-            Folder: <code>{{ target.folder_id if target.folder_id else '—' }}</code>
-          </div>
-          <details class="help" style="margin-top:12px">
-            <summary>What token do I need?</summary>
-            <div class="help-body">
-              <p>Use a personal API key/token from the target OpenWebUI instance (Settings → Account → API key / Token). The token determines the user who owns the imported chats.</p>
-            </div>
-          </details>
-        </div>
+          <span class="acc-chev" aria-hidden="true"></span>
+        </summary>
 
-        <div>
-          <div class="muted" style="margin-bottom:8px">Set / update target</div>
-          <form action="/ui/set-openwebui-target" method="post" class="inline">
-            <label class="field">
-              <span>OpenWebUI base URL</span>
-              <input name="url" type="text" placeholder="https://openwebui.example.com" value="{{ target.url }}" required />
-              <small>Do not include the <code>/api</code> path.</small>
-            </label>
-            <label class="field">
-              <span>OpenWebUI token</span>
-              <input name="token" type="password" placeholder="paste token" required />
-              <small>Stored locally in this service's config volume.</small>
-            </label>
-            <label class="field">
-              <span>Default folder_id (optional)</span>
-              <input name="folder_id" type="text" placeholder="folder UUID" value="{{ target.folder_id }}" />
-              <small>Used if you don't set a folder_id on import.</small>
-            </label>
-            <div class="actions">
-              <button class="btn" type="submit">Save target</button>
+        <div class="acc-body">
+          <div class="two">
+            <div>
+              <div class="muted" style="margin-bottom:8px">Current target</div>
+              <div class="pill">
+                {{ target.url if target.url else '— not set —' }}
+              </div>
+              <div class="muted" style="margin-top:8px">
+                Folder: <code>{{ target.folder_id if target.folder_id else '—' }}</code>
+              </div>
+
+              <details class="help" style="margin-top:12px">
+                <summary>What token do I need?</summary>
+                <div class="help-body">
+                  <p>Use a personal API key/token from the target OpenWebUI instance (Settings → Account → API key / Token). The token determines the user who owns the imported chats.</p>
+                </div>
+              </details>
             </div>
-          </form>
+
+            <div>
+              <div class="muted" style="margin-bottom:8px">Set / update target</div>
+              <!-- IMPORTANT: keep endpoint as in main.py -->
+              <form action="/ui/set-openwebui-target" method="post" class="inline">
+                <label class="field">
+                  <span>OpenWebUI base URL</span>
+                  <input name="url" type="text" placeholder="https://openwebui.example.com" value="{{ target.url }}" required />
+                  <small>Do not include the <code>/api</code> path.</small>
+                </label>
+                <label class="field">
+                  <span>OpenWebUI token</span>
+                  <input name="token" type="password" placeholder="paste token" required />
+                  <small>Stored locally in this service's config volume.</small>
+                </label>
+                <label class="field">
+                  <span>Default folder_id (optional)</span>
+                  <input name="folder_id" type="text" placeholder="folder UUID" value="{{ target.folder_id }}" />
+                  <small>Used if you don't set a folder_id on import.</small>
+                </label>
+                <div class="actions">
+                  <button class="btn" type="submit">Save target</button>
+                </div>
+              </form>
+            </div>
+          </div>
         </div>
-      </div>
+      </details>
     </section>
 
+    <!-- Convert (collapsible advanced fields, dropzone always visible) -->
     <section class="card">
-      <h2>Convert</h2>
+      <h2 style="margin-bottom:12px;">Convert</h2>
+
       <form id="convertForm" action="/convert" method="post" enctype="multipart/form-data">
-        <div class="grid">
-          <label class="field">
-            <span>user_id (optional if default set)</span>
-            <input name="user_id" type="text" placeholder="Defaults to saved value" />
-            <small>Owner of the imported chat(s) in OpenWebUI.</small>
-          </label>
+        <!-- Advanced fields (collapsible) keeps exact input names/ids -->
+        <details class="acc" open>
+          <summary class="acc-summary">
+            <div class="acc-title">
+              <span class="acc-name">Options</span>
+              <span class="acc-hint">user_id, timezone, tag, folder_id</span>
+            </div>
+            <span class="acc-chev" aria-hidden="true"></span>
+          </summary>
 
-          <label class="field">
-            <span>Timezone</span>
-            <input name="tz" type="text" value="{{ default_tz }}" />
-            <small>Used to parse exporter timestamps (if present).</small>
-          </label>
+          <div class="acc-body">
+            <div class="grid">
+              <label class="field">
+                <span>user_id (optional if default set)</span>
+                <input name="user_id" type="text" placeholder="Defaults to saved value" />
+                <small>Owner of the imported chat(s) in OpenWebUI.</small>
+              </label>
 
-          <label class="field">
-            <span>Tag</span>
-            <input name="tag" type="text" value="{{ default_tag }}" />
-            <small>Applied as chat tag in OpenWebUI.</small>
-          </label>
+              <label class="field">
+                <span>Timezone</span>
+                <input name="tz" type="text" value="{{ default_tz }}" />
+                <small>Used to parse exporter timestamps (if present).</small>
+              </label>
 
-          <label class="field checkbox">
-            <input name="wrapped_list" type="checkbox" checked />
-            <span>Wrapped “chats list” output (recommended)</span>
-          </label>
+              <label class="field">
+                <span>Tag</span>
+                <input name="tag" type="text" value="{{ default_tag }}" />
+                <small>Applied as chat tag in OpenWebUI.</small>
+              </label>
 
-          <label class="field">
-            <span>folder_id (optional, for auto-import)</span>
-            <input name="folder_id" type="text" placeholder="Defaults to saved target folder_id" />
-            <small>Only used when you click “Convert & Import”.</small>
-          </label>
-        </div>
+              <label class="field checkbox">
+                <input name="wrapped_list" type="checkbox" checked />
+                <span>Wrapped “chats list” output (recommended)</span>
+              </label>
 
-        <div id="dropzone" class="dropzone" tabindex="0">
+              <label class="field">
+                <span>folder_id (optional, for auto-import)</span>
+                <input name="folder_id" type="text" placeholder="Defaults to saved target folder_id" />
+                <small>Only used when you click “Convert & Import to OpenWebUI”.</small>
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <!-- Dropzone stays ALWAYS visible (still inside the SAME form) -->
+        <div id="dropzone" class="dropzone dropzone-strong" tabindex="0">
           <input id="fileInput" class="file" type="file" name="files" accept=".json,application/json" multiple required />
           <div class="dz-inner">
             <div class="dz-title">Drag & drop JSON file(s) here</div>
@@ -187,7 +221,10 @@ sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
 
         <div class="actions">
           <button class="btn" type="submit">Convert & Download</button>
-          <button id="importBtn" class="btn secondary" type="button">Convert & Import</button>
+
+          <!-- keep id=importBtn (JS relies on it), only class/text updated -->
+          <button id="importBtn" class="btn btn-import" type="button">Convert & Import to OpenWebUI</button>
+
           <a class="ghost" href="/api/health" target="_blank" rel="noreferrer">Health</a>
         </div>
 
@@ -195,13 +232,23 @@ sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
       </form>
     </section>
 
+    <!-- API usage (collapsible) -->
     <section class="card">
-      <h2>API usage (token protected)</h2>
-      <p class="subtitle" style="margin-top:0">
-        Use <code>Authorization: Bearer &lt;API_TOKEN&gt;</code> or <code>X-Api-Token: &lt;API_TOKEN&gt;</code>.
-      </p>
+      <details class="acc">
+        <summary class="acc-summary">
+          <div class="acc-title">
+            <span class="acc-name">API usage (token protected)</span>
+            <span class="acc-hint">Authorization: Bearer &lt;API_TOKEN&gt; / X-Api-Token</span>
+          </div>
+          <span class="acc-chev" aria-hidden="true"></span>
+        </summary>
 
-      <div class="codeblock">
+        <div class="acc-body">
+          <p class="subtitle" style="margin-top:0">
+            Use <code>Authorization: Bearer &lt;API_TOKEN&gt;</code> or <code>X-Api-Token: &lt;API_TOKEN&gt;</code>.
+          </p>
+
+          <div class="codeblock">
 <pre><code># Multi-file upload API (returns ZIP if multiple files)
 curl -X POST "http://localhost:8088/api/convert" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
@@ -212,23 +259,23 @@ curl -X POST "http://localhost:8088/api/convert" \
   -F "tag=imported-chatgpt-exporter" \
   -F "wrapped_list=true" \
   -o openwebui_import_bundle.zip</code></pre>
-      </div>
+          </div>
 
-      <div class="codeblock">
+          <div class="codeblock">
 <pre><code># Optional: list users from mounted OpenWebUI DB
 curl -H "Authorization: Bearer YOUR_API_TOKEN" \
   "http://localhost:8088/api/openwebui/users"</code></pre>
-      </div>
+          </div>
 
-      <div class="codeblock">
+          <div class="codeblock">
 <pre><code># Optional: store a default user_id on this service
 curl -X POST "http://localhost:8088/api/default-user" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"user_id":"YOUR_OPENWEBUI_USER_UUID"}'</code></pre>
-      </div>
+          </div>
 
-      <div class="codeblock">
+          <div class="codeblock">
 <pre><code># Convert + import directly into OpenWebUI
 curl -X POST "http://localhost:8088/api/convert-import" \
   -H "Authorization: Bearer YOUR_API_TOKEN" \
@@ -238,7 +285,9 @@ curl -X POST "http://localhost:8088/api/convert-import" \
   -F "tag=imported-chatgpt-exporter" \
   -F "openwebui_url=https://openwebui.example.com" \
   -F "openwebui_token=OPENWEBUI_API_TOKEN"</code></pre>
-      </div>
+          </div>
+        </div>
+      </details>
     </section>
 
     <footer class="footer">
