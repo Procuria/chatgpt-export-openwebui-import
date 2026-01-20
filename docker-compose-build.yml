@@ -1,0 +1,31 @@
+services:
+  converter:
+    #image: your image:tag
+    build: .
+    container_name: openwebui-import-service
+    ports:
+      - "8088:8088"
+    environment:
+      - TZ=Europe/Berlin
+      - DEFAULT_TZ=Europe/Berlin
+      - DEFAULT_TAG=imported-chatgpt-exporter
+      - MAX_UPLOAD_MB=50
+      # UI login
+      - ADMIN_USER=admin
+      - ADMIN_PASSWORD=change-me
+      - SESSION_SECRET=change-me-super-secret
+      # API token auth
+      - API_TOKEN=change-me-token
+      # Optional: mount your OpenWebUI SQLite DB read-only to enable user lookup
+      - OPENWEBUI_DB_PATH=/openwebui/webui.db
+      # Optional: auto-import target (can also be set via UI)
+      - OPENWEBUI_TARGET_URL=
+      - OPENWEBUI_TARGET_TOKEN=
+      - OPENWEBUI_TARGET_FOLDER_ID=
+      # Where this service stores its own config (selected user_id)
+      - APP_CONFIG_PATH=/app/app/data/config.json
+    volumes:
+      # Optional: mount OpenWebUI DB (adjust host path)
+      #- path/to/openwebui/webui.db:/openwebui/webui.db:ro
+      - /local/path/to/appdata:/app/app/data  # adjust host path for persistent config storage
+    restart: unless-stopped
