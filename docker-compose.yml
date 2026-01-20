@@ -1,6 +1,6 @@
 services:
   converter:
-    image: docker.registry.computerliebe.org/chatgpt_export_openwebui_import:v0.3
+    image: docker.registry.computerliebe.org/chatgpt_export_openwebui_import:v0.4
     #build: .
     container_name: openwebui-import-service
     ports:
