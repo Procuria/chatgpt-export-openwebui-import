@@ -14,9 +14,15 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from .auth import check_credentials, require_api_token, require_ui_login
-from .config_store import get_default_user_id, set_default_user_id
+from .config_store import (
+    get_default_user_id,
+    get_openwebui_target,
+    set_default_user_id,
+    set_openwebui_target,
+)
 from .converter import ConvertOptions, convert_export_json_to_openwebui
 from .openwebui_db import list_openwebui_users
+from .openwebui_importer import import_chats
 
 DEFAULT_TZ = os.getenv("DEFAULT_TZ", "Europe/Berlin")
 DEFAULT_TAG = os.getenv("DEFAULT_TAG", "imported-chatgpt-exporter")
@@ -25,7 +31,12 @@ OPENWEBUI_DB_PATH = os.getenv("OPENWEBUI_DB_PATH", "")
 APP_CONFIG_PATH = os.getenv("APP_CONFIG_PATH", "/app/app/data/config.json")
 SESSION_SECRET = os.getenv("SESSION_SECRET", "change-me-super-secret")
 
-app = FastAPI(title="ChatGPT → OpenWebUI Import Converter", version="1.1.0")
+# Optional: remote OpenWebUI import target
+OPENWEBUI_TARGET_URL = os.getenv("OPENWEBUI_TARGET_URL", "")
+OPENWEBUI_TARGET_TOKEN = os.getenv("OPENWEBUI_TARGET_TOKEN", "")
+OPENWEBUI_TARGET_FOLDER_ID = os.getenv("OPENWEBUI_TARGET_FOLDER_ID", "")
+
+app = FastAPI(title="ChatGPT → OpenWebUI Import Converter", version="1.2.0")
 
 app.add_middleware(
     SessionMiddleware,
@@ -88,6 +99,16 @@ def _get_default_user() -> Optional[str]:
     return get_default_user_id(APP_CONFIG_PATH)
 
 
+def _get_target_settings() -> dict:
+    # precedence: stored config > env
+    stored = get_openwebui_target(APP_CONFIG_PATH)
+    return {
+        "url": (stored.get("url") or OPENWEBUI_TARGET_URL or "").strip(),
+        "token": (stored.get("token") or OPENWEBUI_TARGET_TOKEN or "").strip(),
+        "folder_id": (stored.get("folder_id") or OPENWEBUI_TARGET_FOLDER_ID or "").strip(),
+    }
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True}
@@ -143,6 +164,7 @@ def index(request: Request):
 
     default_user_id = _get_default_user() or ""
     users = list_openwebui_users(OPENWEBUI_DB_PATH) if OPENWEBUI_DB_PATH else []
+    target = _get_target_settings()
 
     return templates.TemplateResponse(
         "index.html",
@@ -153,6 +175,7 @@ def index(request: Request):
             "default_user_id": default_user_id,
             "openwebui_db_path": OPENWEBUI_DB_PATH,
             "users": users,
+            "target": target,
         },
     )
 
@@ -166,6 +189,22 @@ async def ui_set_default_user(
     if not user_id.strip():
         raise HTTPException(status_code=400, detail="user_id is required")
     set_default_user_id(APP_CONFIG_PATH, user_id.strip())
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/ui/set-openwebui-target")
+async def ui_set_openwebui_target(
+    request: Request,
+    url: str = Form(""),
+    token: str = Form(""),
+    folder_id: str = Form(""),
+):
+    require_ui_login(request)
+    if not url.strip():
+        raise HTTPException(status_code=400, detail="OpenWebUI URL is required")
+    if not token.strip():
+        raise HTTPException(status_code=400, detail="OpenWebUI token is required")
+    set_openwebui_target(APP_CONFIG_PATH, url=url, token=token, folder_id=folder_id)
     return RedirectResponse(url="/", status_code=303)
 
 
@@ -229,6 +268,79 @@ async def ui_convert(
     return _zip_download(bundle)
 
 
+@app.post("/convert-import")
+async def ui_convert_import(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    user_id: str = Form(""),
+    tz: str = Form(DEFAULT_TZ),
+    tag: str = Form(DEFAULT_TAG),
+    wrapped_list: Optional[str] = Form("on"),
+    folder_id: str = Form(""),
+):
+    """Convert incoming ChatGPT export JSONs and import them into a configured OpenWebUI instance."""
+    require_ui_login(request)
+
+    effective_user_id = (user_id or "").strip() or (_get_default_user() or "")
+    if not effective_user_id:
+        raise HTTPException(status_code=400, detail="user_id is required (or set a default user_id).")
+
+    opts = ConvertOptions(
+        user_id=effective_user_id,
+        tz_name=tz,
+        tag=tag,
+        wrapped_list=True,  # for import we always build a chats list internally
+    )
+
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided")
+
+    target = _get_target_settings()
+    if not target.get("url") or not target.get("token"):
+        raise HTTPException(
+            status_code=400,
+            detail="OpenWebUI target is not configured. Set OPENWEBUI_TARGET_URL/_TOKEN env vars or save it in the UI.",
+        )
+
+    # Convert each file to the OpenWebUI "chats list" structure, then flatten to chat objects.
+    converted_chats = []
+    titles = []
+    for f in files:
+        src = _read_json_from_upload(f)
+        out = convert_export_json_to_openwebui(src, opts)
+        # out is a list[chat_obj]
+        if isinstance(out, list) and out:
+            converted_chats.append(out[0])
+            titles.append(str(out[0].get("title") or ""))
+
+    if not converted_chats:
+        raise HTTPException(status_code=400, detail="No chats could be converted (empty input?)")
+
+    effective_folder_id = (folder_id or "").strip() or (target.get("folder_id") or "")
+
+    try:
+        resp = import_chats(
+            base_url=target["url"],
+            token=target["token"],
+            chats=converted_chats,
+            folder_id=effective_folder_id,
+        )
+    except Exception as e:
+        # Best-effort error surfacing
+        detail = str(e)
+        raise HTTPException(status_code=502, detail=f"Failed to import into OpenWebUI: {detail}")
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "imported": len(converted_chats),
+            "target": {"url": target.get("url"), "folder_id": effective_folder_id},
+            "titles": [t for t in titles if t],
+            "openwebui_response": resp,
+        }
+    )
+
+
 # --------------------
 # API Endpoints (token protected)
 # --------------------
@@ -285,6 +397,71 @@ async def api_convert(
     return _zip_download(bundle)
 
 
+@app.post("/api/convert-import")
+async def api_convert_import(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    user_id: str = Form(""),
+    tz: str = Form(DEFAULT_TZ),
+    tag: str = Form(DEFAULT_TAG),
+    folder_id: str = Form(""),
+    openwebui_url: str = Form(""),
+    openwebui_token: str = Form(""),
+    _: None = Depends(require_api_token),
+):
+    """Convert incoming JSONs and import them into an OpenWebUI instance.
+
+    If openwebui_url/openwebui_token are not provided, uses stored config (or env).
+    """
+
+    effective_user_id = (user_id or "").strip() or (_get_default_user() or "")
+    if not effective_user_id:
+        raise HTTPException(status_code=400, detail="user_id is required (or set a default user_id).")
+
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided")
+
+    target = _get_target_settings()
+    target_url = (openwebui_url or "").strip() or target.get("url") or ""
+    target_token = (openwebui_token or "").strip() or target.get("token") or ""
+    target_folder_id = (folder_id or "").strip() or (target.get("folder_id") or "")
+
+    if not target_url or not target_token:
+        raise HTTPException(
+            status_code=400,
+            detail="OpenWebUI target not configured (need url + token).",
+        )
+
+    opts = ConvertOptions(user_id=effective_user_id, tz_name=tz, tag=tag, wrapped_list=True)
+
+    converted_chats = []
+    for f in files:
+        src = _read_json_from_upload(f)
+        out = convert_export_json_to_openwebui(src, opts)
+        if isinstance(out, list) and out:
+            converted_chats.append(out[0])
+
+    if not converted_chats:
+        raise HTTPException(status_code=400, detail="No chats could be converted (empty input?)")
+
+    try:
+        resp = import_chats(
+            base_url=target_url,
+            token=target_token,
+            chats=converted_chats,
+            folder_id=target_folder_id,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to import into OpenWebUI: {e}")
+
+    return {
+        "ok": True,
+        "imported": len(converted_chats),
+        "target": {"url": target_url, "folder_id": target_folder_id},
+        "openwebui_response": resp,
+    }
+
+
 @app.post("/api/convert-json")
 async def api_convert_json(payload: dict, _: None = Depends(require_api_token)):
     data = payload.get("data")
@@ -317,3 +494,27 @@ async def api_set_default_user(payload: dict, _: None = Depends(require_api_toke
         raise HTTPException(status_code=400, detail="user_id is required")
     set_default_user_id(APP_CONFIG_PATH, user_id)
     return {"ok": True, "default_user_id": user_id}
+
+
+@app.get("/api/openwebui/target")
+async def api_get_openwebui_target(_: None = Depends(require_api_token)):
+    t = _get_target_settings()
+    tok = t.get("token") or ""
+    masked = tok[:4] + "..." + tok[-4:] if len(tok) >= 10 else ("***" if tok else "")
+    return {
+        "url": t.get("url") or "",
+        "folder_id": t.get("folder_id") or "",
+        "token_set": bool(tok),
+        "token_masked": masked,
+    }
+
+
+@app.post("/api/openwebui/target")
+async def api_set_openwebui_target(payload: dict, _: None = Depends(require_api_token)):
+    url = (payload.get("url") or "").strip()
+    token = (payload.get("token") or "").strip()
+    folder_id = (payload.get("folder_id") or "").strip()
+    if not url or not token:
+        raise HTTPException(status_code=400, detail="url and token are required")
+    set_openwebui_target(APP_CONFIG_PATH, url=url, token=token, folder_id=folder_id)
+    return {"ok": True, "url": url, "folder_id": folder_id}

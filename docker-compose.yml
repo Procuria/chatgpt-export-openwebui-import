@@ -1,6 +1,6 @@
 services:
   converter:
-    image: docker.registry.computerliebe.org/chatgpt_export_openwebui_import:v0.1
+    image: docker.registry.computerliebe.org/chatgpt_export_openwebui_import:v0.3
     #build: .
     container_name: openwebui-import-service
     ports:
@@ -18,6 +18,10 @@ services:
       - API_TOKEN=change-me-token
       # Optional: mount your OpenWebUI SQLite DB read-only to enable user lookup
       - OPENWEBUI_DB_PATH=/openwebui/webui.db
+      # Optional: auto-import target (can also be set via UI)
+      - OPENWEBUI_TARGET_URL=
+      - OPENWEBUI_TARGET_TOKEN=
+      - OPENWEBUI_TARGET_FOLDER_ID=
       # Where this service stores its own config (selected user_id)
       - APP_CONFIG_PATH=/app/app/data/config.json
     volumes:

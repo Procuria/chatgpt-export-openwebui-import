@@ -87,6 +87,55 @@ sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
     </section>
 
     <section class="card">
+      <h2>OpenWebUI auto-import target</h2>
+      <p class="subtitle" style="margin-top:0">
+        Optional: save a target OpenWebUI instance so you can send converted chats directly via <code>/api/v1/chats/import</code>.
+      </p>
+
+      <div class="two">
+        <div>
+          <div class="muted" style="margin-bottom:8px">Current target</div>
+          <div class="pill">
+            {{ target.url if target.url else '— not set —' }}
+          </div>
+          <div class="muted" style="margin-top:8px">
+            Folder: <code>{{ target.folder_id if target.folder_id else '—' }}</code>
+          </div>
+          <details class="help" style="margin-top:12px">
+            <summary>What token do I need?</summary>
+            <div class="help-body">
+              <p>Use a personal API key/token from the target OpenWebUI instance (Settings → Account → API key / Token). The token determines the user who owns the imported chats.</p>
+            </div>
+          </details>
+        </div>
+
+        <div>
+          <div class="muted" style="margin-bottom:8px">Set / update target</div>
+          <form action="/ui/set-openwebui-target" method="post" class="inline">
+            <label class="field">
+              <span>OpenWebUI base URL</span>
+              <input name="url" type="text" placeholder="https://openwebui.example.com" value="{{ target.url }}" required />
+              <small>Do not include the <code>/api</code> path.</small>
+            </label>
+            <label class="field">
+              <span>OpenWebUI token</span>
+              <input name="token" type="password" placeholder="paste token" required />
+              <small>Stored locally in this service's config volume.</small>
+            </label>
+            <label class="field">
+              <span>Default folder_id (optional)</span>
+              <input name="folder_id" type="text" placeholder="folder UUID" value="{{ target.folder_id }}" />
+              <small>Used if you don't set a folder_id on import.</small>
+            </label>
+            <div class="actions">
+              <button class="btn" type="submit">Save target</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>Convert</h2>
       <form id="convertForm" action="/convert" method="post" enctype="multipart/form-data">
         <div class="grid">
@@ -112,6 +161,12 @@ sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
             <input name="wrapped_list" type="checkbox" checked />
             <span>Wrapped “chats list” output (recommended)</span>
           </label>
+
+          <label class="field">
+            <span>folder_id (optional, for auto-import)</span>
+            <input name="folder_id" type="text" placeholder="Defaults to saved target folder_id" />
+            <small>Only used when you click “Convert & Import”.</small>
+          </label>
         </div>
 
         <div id="dropzone" class="dropzone" tabindex="0">
@@ -132,8 +187,11 @@ sqlite3 webui.db "select id, email, name from \"user\";"</code></pre></div>
 
         <div class="actions">
           <button class="btn" type="submit">Convert & Download</button>
+          <button id="importBtn" class="btn secondary" type="button">Convert & Import</button>
           <a class="ghost" href="/api/health" target="_blank" rel="noreferrer">Health</a>
         </div>
+
+        <div id="importResult" class="notice" style="display:none"></div>
       </form>
     </section>
 
@@ -169,11 +227,23 @@ curl -X POST "http://localhost:8088/api/default-user" \
   -H "Content-Type: application/json" \
   -d '{"user_id":"YOUR_OPENWEBUI_USER_UUID"}'</code></pre>
       </div>
+
+      <div class="codeblock">
+<pre><code># Convert + import directly into OpenWebUI
+curl -X POST "http://localhost:8088/api/convert-import" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -F "files=@export1.json" \
+  -F "user_id=YOUR_OPENWEBUI_USER_UUID" \
+  -F "tz=Europe/Berlin" \
+  -F "tag=imported-chatgpt-exporter" \
+  -F "openwebui_url=https://openwebui.example.com" \
+  -F "openwebui_token=OPENWEBUI_API_TOKEN"</code></pre>
+      </div>
     </section>
 
     <footer class="footer">
       <span class="dot"></span>
-      <span>Runs locally. No external calls. Protect it if exposed publicly.</span>
+      <span>Runs locally. No external calls unless you use “Convert & Import”. Protect it if exposed publicly.</span>
     </footer>
   </main>
 
@@ -186,6 +256,8 @@ curl -X POST "http://localhost:8088/api/default-user" \
   const progressWrap = document.querySelector('.progress-wrap');
   const progressBar = document.getElementById('progressBar');
   const progressText = document.getElementById('progressText');
+  const importBtn = document.getElementById('importBtn');
+  const importResult = document.getElementById('importResult');
 
   function renderFiles(){
     const files = Array.from(fileInput.files || []);
@@ -296,6 +368,74 @@ curl -X POST "http://localhost:8088/api/default-user" \
     xhr.onerror = () => {
       progressWrap.style.display = 'none';
       alert('Network error.');
+    };
+
+    xhr.send(fd);
+  });
+
+  // Convert + Import (JSON response)
+  importBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+
+    if (!fileInput.files || !fileInput.files.length) {
+      alert('Please select at least one JSON file.');
+      return;
+    }
+
+    importResult.style.display = 'none';
+    importResult.className = 'notice';
+    importResult.textContent = '';
+
+    const fd = new FormData(form);
+
+    progressWrap.setAttribute('aria-hidden','false');
+    progressWrap.style.display = 'block';
+    progressBar.style.width = '0%';
+    progressText.textContent = 'Uploading…';
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/convert-import', true);
+    xhr.responseType = 'json';
+
+    xhr.upload.onprogress = (evt) => {
+      if (!evt.lengthComputable) return;
+      const pct = Math.round((evt.loaded / evt.total) * 100);
+      progressBar.style.width = pct + '%';
+      progressText.textContent = `Uploading… ${pct}%`;
+    };
+
+    xhr.onload = () => {
+      progressBar.style.width = '100%';
+      progressWrap.style.display = 'none';
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const data = xhr.response || {};
+        const imported = data.imported || 0;
+        const targetUrl = (data.target && data.target.url) ? data.target.url : '';
+        const folderId = (data.target && data.target.folder_id) ? data.target.folder_id : '';
+        const titles = Array.isArray(data.titles) ? data.titles.slice(0, 8) : [];
+
+        importResult.classList.add('ok');
+        importResult.style.display = 'block';
+        importResult.innerHTML = `<b>Imported:</b> ${escapeHtml(imported)} chat(s) into <code>${escapeHtml(targetUrl)}</code>`
+          + (folderId ? ` (folder: <code>${escapeHtml(folderId)}</code>)` : '')
+          + (titles.length ? `<div style="margin-top:8px" class="muted">Titles: ${titles.map(t => `<code>${escapeHtml(t)}</code>`).join(' ')}</div>` : '');
+      } else {
+        let msg = xhr.statusText || 'Import failed.';
+        try {
+          if (xhr.response && xhr.response.detail) msg = xhr.response.detail;
+        } catch(_){ }
+        importResult.classList.add('bad');
+        importResult.style.display = 'block';
+        importResult.textContent = 'Import failed: ' + msg;
+      }
+    };
+
+    xhr.onerror = () => {
+      progressWrap.style.display = 'none';
+      importResult.classList.add('bad');
+      importResult.style.display = 'block';
+      importResult.textContent = 'Network error.';
     };
 
     xhr.send(fd);
